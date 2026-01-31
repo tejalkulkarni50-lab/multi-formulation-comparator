@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-Formulation Comparator</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+body { font-family: Arial, sans-serif; padding: 20px; background: linear-gradient(135deg, #74ebd5 0%, #ACB6E5 100%); color:#2c3e50; }
+h1 { text-align:center; color:#fff; text-shadow:2px 2px 4px #00000050; margin-bottom:30px;}
+.card {background: rgba(255,255,255,0.9); padding:20px; border-radius:15px; margin-bottom:20px; box-shadow:0 8px 20px rgba(0,0,0,0.2);}
+input, select {padding:8px; margin:5px; border-radius:6px; border:1px solid #ccc; width:100px;}
+button {padding:10px 15px; margin:10px 5px; border:none; border-radius:8px; background:#2980b9; color:#fff; font-weight:bold; cursor:pointer; transition:0.3s;}
+button:hover {background:#3498db;}
+table {border-collapse:collapse; margin-top:15px; width:100%;}
+th, td {border:1px solid #ccc; padding:8px; text-align:center; border-radius:6px;}
+#result {margin-top:20px; background: rgba(255,255,255,0.9); padding:15px; border-radius:12px; box-shadow:0 6px 15px rgba(0,0,0,0.15);}
+canvas {background:#fff; border-radius:15px; padding:15px; box-shadow:0 6px 20px rgba(0,0,0,0.2); margin-top:20px;}
+</style>
+</head>
+<body>
+
+<h1>Multi-Formulation Comparator</h1>
+
+<div class="card">
+  <label><strong>Drug Name:</strong></label>
+  <input type="text" id="drugName" placeholder="e.g., Paracetamol 500 mg">
+</div>
+
+<div class="card" id="formulationsContainer">
+  <!-- Formulation inputs dynamically generated -->
+</div>
+
+<button onclick="addFormulation()">Add Formulation</button>
+<button onclick="compareFormulations()">Compare Formulations</button>
+<button onclick="downloadPDF()">Download PDF Report</button>
+
+<canvas id="releaseChart" width="600" height="400"></canvas>
+<div id="result"></div>
+
+<script>
+let formulationCount = 0;
+const colors = ["green","orange","blue","red","purple","brown","pink","cyan","magenta","teal"];
+
+function getBCSClass(sol, perm){
+    if(sol==="High" && perm==="High") return {class:"Class I", color:"green"};
+    if(sol==="Low" && perm==="High") return {class:"Class II", color:"orange"};
+    if(sol==="High" && perm==="Low") return {class:"Class III", color:"blue"};
+    if(sol==="Low" && perm==="Low") return {class:"Class IV", color:"red"};
+}
+
+function addFormulation(){
+    formulationCount++;
+    const container = document.getElementById("formulationsContainer");
+    const div = document.createElement("div");
+    div.className = "card";
+    div.id = `formulation${formulationCount}`;
+    div.innerHTML = `
+      <h3>Formulation ${formulationCount}</h3>
+      <input type="number" id="F${formulationCount}_0" placeholder="0 min" value="0">
+      <input type="number" id="F${formulationCount}_15" placeholder="15 min" value="${20+formulationCount*5}">
+      <input type="number" id="F${formulationCount}_30" placeholder="30 min" value="${40+formulationCount*5}">
+      <input type="number" id="F${formulationCount}_45" placeholder="45 min" value="${60+formulationCount*5}">
+      <input type="number" id="F${formulationCount}_60" placeholder="60 min" value="${80+formulationCount*5}"><br>
+      <label>Solubility:</label>
+      <select id="F${formulationCount}_sol">
+        <option value="High">High</option>
+        <option value="Low">Low</option>
+      </select>
+      <label>Permeability:</label>
+      <select id="F${formulationCount}_perm">
+        <option value="High">High</option>
+        <option value="Low">Low</option>
+      </select>
+    `;
+    container.appendChild(div);
+}
+
+// Initialize with 3 formulations
+for(let i=0;i<3;i++) addFormulation();
+
+function compareFormulations(){
+    const drugName = document.getElementById("drugName").value || "Unknown Drug";
+    const times = [0,15,30,45,60];
+    const datasets = [];
+    let tableHTML = `<table><tr><th>Time(min)</th>`;
+    for(let f=1;f<=formulationCount;f++) tableHTML+=`<th>Formulation ${f} (%)</th>`;
+    tableHTML+=`</tr>`;
+    const results = [];
+
+    for(let f=1;f<=formulationCount;f++){
+        const F = [];
+        for(const t of times){
+            F.push(parseFloat(document.getElementById(`F${f}_${t}`).value));
+        }
+        const sol = document.getElementById(`F${f}_sol`).value;
+        const perm = document.getElementById(`F${f}_perm`).value;
+        const bcs = getBCSClass(sol, perm);
+        datasets.push({
+            label:`Formulation ${f} (${bcs.class})`,
+            data:F,
+            borderColor: colors[(f-1)%colors.length],
+            fill:false,
+            tension:0.3
+        });
+        results.push({F,F,sol,perm,bcs});
+    }
+
+    // Table rows
+    for(let i=0;i<times.length;i++){
+        tableHTML+=`<tr><td>${times[i]}</td>`;
+        for(let f=0;f<formulationCount;f++){
+            tableHTML+=`<td>${results[f].F[i]}</td>`;
+        }
+        tableHTML+=`</tr>`;
+    }
+    tableHTML+=`</table>`;
+
+    // Display BCS and fastest release at 45 min
+    let fastestIndex = 0;
+    let maxRelease = results[0].F[3];
+    for(let f=1;f<results.length;f++){
+        if(results[f].F[3]>maxRelease){
+            maxRelease=results[f].F[3];
+            fastestIndex=f;
+        }
+    }
+
+    let bcsHTML="";
+    for(let f=0;f<results.length;f++){
+        bcsHTML+=`<p>Formulation ${f+1}: <span style="color:${results[f].bcs.color}">${results[f].bcs.class} (Sol: ${results[f].sol}, Perm: ${results[f].perm})</span></p>`;
+    }
+
+    document.getElementById("result").innerHTML = `
+      <h3>Comparison Result for <span style="color:#2980b9;">${drugName}</span></h3>
+      <p><strong>Fastest release at 45 min: Formulation ${fastestIndex+1}</strong></p>
+      ${bcsHTML}
+      ${tableHTML}
+    `;
+
+    const ctx = document.getElementById('releaseChart').getContext('2d');
+    if(window.myChart) window.myChart.destroy();
+    window.myChart = new Chart(ctx,{
+        type:'line',
+        data:{labels:times,datasets:datasets},
+        options:{responsive:true, plugins:{title:{display:true,text:'Drug Release Comparison'}}, scales:{y:{beginAtZero:true,max:100}}}
+    });
+}
+
+function downloadPDF(){
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    const drugName = document.getElementById("drugName").value || "Unknown Drug";
+    doc.setFontSize(16);
+    doc.text(`Multi-Formulation Comparison Report`,10,15);
+    doc.setFontSize(12);
+    doc.text(`Drug Name: ${drugName}`,10,25);
+    const times = [0,15,30,45,60];
+    let y=35;
+    for(let f=1;f<=formulationCount;f++){
+        const F = [];
+        for(const t of times) F.push(parseFloat(document.getElementById(`F${f}_${t}`).value));
+        const sol = document.getElementById(`F${f}_sol`).value;
+        const perm = document.getElementById(`F${f}_perm`).value;
+        const bcs = getBCSClass(sol, perm);
+        doc.text(`Formulation ${f}: ${bcs.class} (Sol: ${sol}, Perm: ${perm})`,10,y); y+=7;
+    }
+    doc.text(`Time(min) | ` + Array.from({length:formulationCount},(_,i)=>`F${i+1} (%)`).join(" | "),10,y); y+=7;
+    for(let i=0;i<times.length;i++){
+        let row = `${times[i]} | `;
+        for(let f=1;f<=formulationCount;f++){
+            row+=document.getElementById(`F${f}_${times[i]}`).value;
+            if(f<formulationCount) row+=" | ";
+        }
+        doc.text(row,10,y); y+=7;
+    }
+    doc.save(`${drugName}_MultiFormulation_Comparison.pdf`);
+}
+</script>
+
+</body>
+</html>
